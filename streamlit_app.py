@@ -2,6 +2,7 @@
 """
 Predicting the Price of Health Dashboard
 
+<<<<<<< HEAD
 HOW TO RUN
     conda activate [env]           #replace [env] with any environment with pandas, numpy and plotly
     pip install streamlit            #if you do not have streamlit, install it once
@@ -1604,3 +1605,7 @@ with st.expander("Download Data"):
     st.download_button("Download Filtered Data (CSV)", data=lambda: sel.to_csv(index=False),
                        file_name="meps_filtered.csv", mime="text/csv", on_click="ignore",
                        key="dl_filtered")
+=======
+# Dataset we need to import
+DATA_URL = ("/Users/veronicaupadhyay/Desktop/Python Projects/Machine Learning/meps-healthcare-engagement-costs/meps_health_expenditures_v1.csv")
+>>>>>>> 89845e1 (developed models based on features users are likley to know off the top of their head)
