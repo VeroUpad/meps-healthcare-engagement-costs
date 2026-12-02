@@ -3,3 +3,5 @@ streamlit>=1.67
 pandas>=2.2
 numpy>=1.26
 plotly>=5.24
+scikit-learn==1.9.*  #must match the version that saved models/no_bills_models.joblib (Predictive Models tab)
+joblib>=1.4
