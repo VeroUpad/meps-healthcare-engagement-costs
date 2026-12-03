@@ -1521,7 +1521,7 @@ t2.title("Predicting the Price of Health: What Drives Next-Year Healthcare Spend
 t2.markdown(
     f"**Data:** MEPS HC-257, Panel 28 (2023 to 2024) **|** **Adults:** {N_ALL:,} "
     "**|** **Outcome:** Total 2024 Healthcare Spending, All Payers **|** "
-    "[MEPS codebook](https://meps.ahrq.gov/mepsweb/data_stats/download_data_files_codebook.jsp?PUFId=H257)")
+    "[MEPS Codebook](https://meps.ahrq.gov/mepsweb/data_stats/download_data_files_codebook.jsp?PUFId=H257)")
 
 #Sidebar: population filters + display options
 AGE_MIN, AGE_MAX = int(df["age"].min()), int(df["age"].max())
@@ -1644,7 +1644,7 @@ with st.spinner("Updating report..."):
         spec = registry[var]
         grp = gsel[var]
         pct_missing = float((grp == MISSING).mean() * 100)
-        st.caption(f"**{spec['label']}**: {spec['desc']}  ·  MEPS Source: `{spec['meps']}`  ·  "
+        st.caption(f"**{spec['label']}**: {spec['desc']}  ·  "
                    f"Column: `{var}`  ·  {pct_missing:.1f}% Missing in Selection")
 
         summary, overall = group_summary(sel, grp, stat, min_n, show_missing)
@@ -1922,8 +1922,7 @@ with st.spinner("Updating report..."):
                     limit_cols = st.columns(2)
                     for i, (col, label) in enumerate(PROFILE_LIMITS.items()):
                         profile_answers[col] = float(limit_cols[i % 2].checkbox(label, key=f"hp_{col}"))
-                    st.caption("According to MEPS, needing personal-care or everyday-task help, or having "
-                               "trouble walking, also counts as a limitation.")
+                    st.caption("Limitations are defined using MEPS survey criteria.")
                     st.form_submit_button("Find My Persona", type="primary")
                 #MEPS's any_limitation is always "yes" when ADL help, IADL help or a walking limit is
                 profile_answers["any_limitation"] = max(
@@ -1956,12 +1955,11 @@ with st.spinner("Updating report..."):
                 show_chart(left, fig_persona_match(persona["match"], best), key="persona_match_chart")
                 show_chart(right, fig_persona_map(space, p_summary, persona["pcs"], best),
                            key="persona_map_chart")
-                st.caption(f"The axes are the persona model's first two principal components "
+                st.caption(f"The axes are the persona model's first two components: Daily-Living Help and Heart Disease "
                            f"({space['pc12_share']:.0%} of the variation in the 21 answers). "
-                           "Left to right goes from healthier to more illness and limitation. Up indicates "
-                           "heart disease. Down indicates needing daily-living help. The model assigns your "
-                           "persona using all 10 components, so the closest dot on this map is not "
-                           "always your persona.")
+                           "Left to right goes from no limitations to more illnesses and limitation. Up movement indicates "
+                           "heart disease. Down movement indicates needing daily-living help. The model assigns your "
+                           "persona using all 10 components, so the closest dot on this map is not always the model's persona.")
                 st.markdown("**The Six Health Personas** (cheapest to most expensive)")
                 st.dataframe(persona_table(p_summary, best), hide_index=True,
                              column_config={
@@ -2058,14 +2056,10 @@ with st.spinner("Updating report..."):
                             icon=":material/tune:")
                 typical_text = ", ".join(f"{COST_QUESTIONS[q][1].lower()} {answer_text(q, v)}"
                                          for q, v in typical.items())
-                st.caption(f"**'What Moves Your Estimate' compares your answers with a typical adult "
-                           f"({typical_text}). These are patterns in spending, which mixes health needs with access "
-                           "to care. Insurance, a usual doctor and a routine checkup all go with higher spending."
-                           "spending.")
                 with st.expander("How accurate are these models?"):
                     show_chart(st, fig_model_accuracy(), key="model_accuracy_chart")
                     st.caption("R² is measured on the log scale for 1,416 adults held out of training. "
-                               "'Number of conditions' partly reflects 2023 care use, and MEPS survey weights"
+                               "'Number of conditions' partly reflects 2023 care use. MEPS survey weights "
                                "are not applied.")
 
 
@@ -2078,19 +2072,16 @@ with st.expander("About this Dataset and How to Read the Dashboard"):
 - **Predictors:** 2023 information grouped into six blocks.
   The self-administered questionnaire (SAQ) went out in late 2023 to early 2024, so a few
   items slightly overlap 2024.
-- **Outcome:** Total 2024 Healthcare Spending for All Payers (`tot_exp_y2`, MEPS TOTEXPY2).
+- **Outcome:** Total 2024 Healthcare Spending for All Payers.
 - **Who is a High-Cost Spender?:** Top 20% of 2024 spenders, i.e. ${cutoff:,.0f} or more.
 - **Missing Data:** About 31% of adults did not complete the SAQ, and they
   spent less in 2024. That is why "Missing" is shown as its own group by default.
 - **Conditions-File Features** (CCSR categories, body systems, number of conditions) are
   recorded mostly when a condition comes up during a medical event, so they partly measure
   2023 care use. Codes ending in 000 are rare categories that MEPS masks for confidentiality.
-- **Confidence Intervals:** Percentile bootstrap ({N_BOOT} resamples) for means and medians,
-  Wilson interval for percentages.
-- **Correlations** are one-variable-at-a-time and descriptive. They are not causal effects and
-  not model importances.
-- **Labeling note:** the CSV column `risk_taker` holds MEPS item ADOVER2, *"I can overcome
-  illness without help from a medically trained person,"* and is labeled that way here.
+- **Confidence Intervals:** Percentile bootstrap ({N_BOOT} resamples) for means and medians.
+  Wilson confidence intervals were used for percentages.
+- **Correlations** are descriptions of one individual variable, not causal effects or measures of model importances.
 """)
 
 with st.expander("Data Dictionary"):
