@@ -1,5 +1,9 @@
-# Source: https://github.com/Nipun0101/customer-segmentation/blob/main/segmentation.py
-# Consulted for the Predictive Models tab of streamlit_app.py (saved for reference only; the dashboard does not run it).
+# -*- coding: utf-8 -*-
+"""
+Created on December 9th 2023
+
+@author: mmasdar
+"""
 
 import numpy as np
 import pandas as pd
