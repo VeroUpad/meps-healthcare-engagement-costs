@@ -16,7 +16,7 @@ WHERE TO CHANGE THINGS  (search for the numbered banners, ex: "[1] VARIABLE")
     [5] PAGE: header + sidebar filters
     [6] PAGE: KPI metric row
     [7] PAGE: spending-at-a-glance charts
-    [8] PAGE: tabs
+    [8] PAGE: tabs (Variable Explorer, Strongest Associations, Interactions, Conditions, Find Similar Adults, Predictive Models)
     [9] PAGE: footer expanders
 """
 
@@ -179,7 +179,7 @@ PERSONAS = {
                                 "limits are also common (10×)."),
 }
 
-#The 21 Health Profile questions = 13 diagnoses + 2 self-ratings + 6 limitations
+#21 Health Profile questions (13 diagnoses, 2 self-ratings, 6 limitations)
 PROFILE_DIAGNOSES = {  #"Has a doctor ever told you that you have..."
     "dx_hibp": "High blood pressure", "dx_chol": "High cholesterol", "dx_diabetes": "Diabetes",
     "dx_chd": "Coronary heart disease", "dx_angina": "Angina", "dx_mi": "Heart attack",
@@ -209,7 +209,7 @@ PROFILE_SHORT = {
     "any_limitation": "any limitation",
 }
 
-#The 11 race-blind cost questions (Model 2): model column -> (question shown in the form, short name)
+#The 11 race-blind cost questions. model columns are the question shown in the form (short name)
 COST_QUESTIONS = {
     "age": ("Age", "Age"),
     "sex": ("Sex", "Sex"),
@@ -1216,10 +1216,8 @@ def fig_profile_bands(matched: pd.Series, everyone: pd.Series) -> go.Figure:
                     hovertemplate="<b>%{x}</b><br>" + name + ": %{y:.1f}%<extra></extra>")
     return fig
 
-
 @st.cache_resource(show_spinner="Loading the predictive models...")
 def load_models(path_str: str, file_modified: float) -> dict:
-    #Load the file once and share it (read-only) across sessions. st.cache_resource + joblib.load
     import joblib  
     with warnings.catch_warnings():
         warnings.simplefilter("ignore") 
@@ -1233,7 +1231,7 @@ def get_models() -> tuple[dict | None, str]:
         import sklearn
     except ImportError:
         return None, "This tab needs scikit-learn 1.9. Run `pip install -r requirements.txt`."
-    except Exception as err:  #e.g. a scikit-learn version that cannot read the file
+    except Exception as err:  
         return None, (f"Could not load `{MODEL_PATH.name}` ({type(err).__name__}: {err}). "
                       "It was saved with scikit-learn 1.9; install that version.")
     note = ""
@@ -1886,11 +1884,10 @@ with st.spinner("Updating report..."):
             show_chart(st, fig_profile_bands(bands.loc[match, "band_detail"],
                                              bands["band_detail"]), key="profile_chart")
             #MODEL HOOK (profile): model-based predictions for one person now live in the Predictive
-            #Models tab (estimate_cost() / find_persona() in [4b], using MODEL_PATH). This tab only
-            #looks up real adults who match the chosen groups.
+            #Models tab (estimate_cost() / find_persona() in [4b], using MODEL_PATH). 
+            #This tab only looks up real adults who match the chosen groups.
 
-    #[8]No Bills Needed models
-    #score one person's answers with the saved models.
+    #[8]score one person's answers with the saved models.
     #To change question wording or persona names, edit PERSONAS / PROFILE_* / COST_QUESTIONS in [0].
     with tab_models:
         st.markdown("#### Predicting 2024 Spending Without Last Year's Bills")
