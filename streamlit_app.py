@@ -22,6 +22,7 @@ WHERE TO CHANGE THINGS  (search for the numbered banners, ex: "[1] VARIABLE")
 
 from __future__ import annotations
 
+import math
 import re
 import warnings
 from pathlib import Path
@@ -100,23 +101,21 @@ SPEND_LABELS = ["$0", "$1–499", "$500–1,999", "$2,000–4,999", "$5,000–9,
 SPEND_LABELS_SHORT = ["$0", "$1–499", "$500–2K", "$2K–5K", "$5K–10K", "$10K–25K",
                       "$25K–50K", "$50K+"]
 
-#Colors taken from the Plotly's "seaborn" template and checked with a colorblind-safety validator
-#A second set is used when a viewer switches Streamlit to dark mode
 FONT_FAMILY = '"Source Sans", "Source Sans Pro", sans-serif'  #Streamlit's font
 COLORS = {
     "light": {
-        "paper": "#FFFFFF",  # chart background outside the plot area
+        "paper": "#FFFFFF",  #chart background outside the plot area
         "plot": "#EAEAF2",  #plot area
-        "grid": "#FFFFFF",  #seaborn's white gridlines
+        "grid": "#FFFFFF",  
         "font": "#242424",
-        "surface": "#EAEAF2",  #plot area used for thin gaps between touching marks
-        "primary": "#264653",  #single-series bars and lines
-        "secondary": "#7A9E9F",  #second shade of the same family (2023 values, "all adults")
-        "higher": "#E34948",  #group clearly ABOVE the overall value (95% CI excludes it)
+        "surface": "#EAEAF2",  #used for thin gaps between touching marks
+        "primary": "#264653",  #for single-series bars/lines
+        "secondary": "#7A9E9F",  #2023 values, "all adults"
+        "higher": "#E34948",  #group clearly ABOVE the overall value 
         "lower": "#2A78D6",  #group clearly BELOW the overall value
         "neutral": "#A3A3A3",  #not clearly different from overall
         "muted": "#B7BDC7",  #blocks that are not highlighted
-        "ink": "#262730",  #reference lines, error bars, annotations
+        "ink": "#262730",  #reference lines/error bars/annotations
         "band_ramp": ["#72A8B6", "#56909F", "#3D7886", "#2B616D", "#224750"],  
         "heat_scale": [[0.0, "#D5E5E8"], [1.0, "#224750"]],  
         "table_header": "#D5E5E8",  
@@ -129,7 +128,7 @@ COLORS = {
         "tint_match": "#D5E5E8",  #highlighted row (your persona) in the persona table
     },
     "dark": {
-        "paper": "rgba(0,0,0,0)",  #shows Streamlit's dark page (#171614)
+        "paper": "rgba(0,0,0,0)",  
         "plot": "#211F1C",
         "grid": "#3A3732",
         "font": "#EDEBE8",
@@ -228,15 +227,18 @@ COST_QUESTIONS = {
                          "Usual source of care"),
 }
 
-#Held-out test R² (log scale, 1,416 adults) 
+#Held-out test R² (1,416 adults; R² of log spending)
+#(label shown in the chart, test R², model name shown on hover). 
+#The accuracy chart shows each R² as the % of spending differences explained. 
 MODEL_TEST_R2 = [
-    ("Last year's spending only (reference)", 0.441),
-    ("All 123 predictors: ridge", 0.485),
-    ("All 123 predictors: gradient boosting", 0.501),
-    ("11 questions: ridge (the estimate above)", 0.474),
-    ("11 questions: gradient boosting", 0.483),
-    ("11 questions: 40 most similar adults", 0.452),
+    ("Last year's spending only (for comparison)", 0.441, "linear regression using only 2023 spending"),
+    ("All 123 predictors", 0.485, "ridge regression"),
+    ("All 123 predictors, tree model", 0.501, "gradient boosting"),
+    ("11 questions (your estimate)", 0.474, "ridge regression"),
+    ("11 questions, tree model", 0.483, "gradient boosting"),
+    ("11 questions, 40 most similar adults", 0.452, "k-nearest neighbors"),
 ]
+ACCURACY_BASELINE = "All 123 predictors" 
 
 #[1] Variables: one entry per predictor column
 #label: short name (for dashboard)           
@@ -249,7 +251,6 @@ MODEL_TEST_R2 = [
 #category: text values are labels in the order listed
 #binned: numbers cut into ranges [edge_i, edge_i+1) with bin_labels
 #log: True = use log(1 + x) when correlating (skewed 2023 dollars & counts)
-#To RELABEL or RE-BIN a variable, edit its entry. Columns that appear in the CSV
 
 BLOCKS = {
     "demographics": {"label": "Demographics", "short": "Demographics"},
@@ -626,7 +627,7 @@ def infer_spec(col: str, values: pd.Series) -> dict: #Registry entry for a colum
     return category(col, "other", "", desc, {v: v.title() for v in top_levels})
 
 
-def detail_band_labels(cutoff: float) -> list[str]: #Five 2024 spending bands; the last one is exactly the high-cost (top 20%) group
+def detail_band_labels(cutoff: float) -> list[str]: #five 2024 spending bands
     return ["$0", "$1–999", "$1,000–4,999", f"$5,000–{cutoff - 1:,.0f}",
             f"Top 20% (${cutoff:,.0f}+)"]
 
@@ -640,7 +641,7 @@ def load_data(path_str: str, file_modified: float) -> dict:
     if HIGH_COST not in df:
         df[HIGH_COST] = (df[OUTCOME] >= df[OUTCOME].quantile(0.8)).astype(int)
 
-    #Registry= hand-written entries that exist in this CSV + auto-detected extras.
+    #Registry= hand-written entries 
     registry = {col: spec for col, spec in VARIABLES.items() if col in df.columns}
     for col in df.columns:
         if col not in registry and col not in NOT_PREDICTORS and "_y2" not in col:
@@ -658,7 +659,7 @@ def load_data(path_str: str, file_modified: float) -> dict:
                               labels=detail_band_labels(cutoff)),
     }, index=df.index)
 
-    #Inputs for the correlation ranking (tab [8]): one numeric column per variable
+    #Inputs for the correlation ranking (tab [8]) one numeric column per variable
     #(log1p for skewed 2023 dollars/counts) and one 0/1 column per category level.
     assoc_cols, assoc_meta = {}, []
     for col, spec in registry.items():
@@ -739,10 +740,8 @@ def stat_ci(y: np.ndarray, high: np.ndarray, stat: str, rng: np.random.Generator
 def group_summary(sel: pd.DataFrame, grp: pd.Series, stat: str, min_n: int,
                   show_missing: bool) -> tuple[pd.DataFrame, float]:
 #One row per group of `grp`: size, spending summaries, the chosen statistic + 95% CI.
-#flag compares each group's CI with the value for ALL adults in the selection:
+#compares each group's CI with the value for ALL adults in the selection:
 #Assigned HIGHER/LOWER when the whole CI is above / below it, otherwise 'SIMILAR'.
-#MODEL HOOK (explorer) compares actual with predicted spending by group,
-#add `pred_mean=sel["pred_tot_exp_y2"][m].mean()` to each row below.
     y = sel[OUTCOME].to_numpy(dtype=float)
     y23 = sel[PRIOR_SPEND].to_numpy(dtype=float)
     high = sel[HIGH_COST].to_numpy(dtype=float)
@@ -815,7 +814,7 @@ def association_table(assoc_x: pd.DataFrame, assoc_meta: pd.DataFrame, log_y: pd
 #2023 dollars/counts are log1p-transformed, categories become 0/1 indicators
 #each r uses the adults with a non-missing value 
 #A 0/1 item needs at least `min_n` adults on each side.
-#MODEL HOOK (associations) shows model-based importance 
+#(associations) shows model-based importance 
     x = assoc_x.to_numpy(dtype=float)
     y = log_y.to_numpy(dtype=float)
     valid = ~np.isnan(x)
@@ -857,13 +856,16 @@ redraw_on_theme_change()
 def fmt_dollars(x: float) -> str:
     return "–" if pd.isna(x) else f"${x:,.0f}"
 
+def fmt_estimate(x: float) -> str:
+    return "under $50" if x < 50 else fmt_dollars(x)
+
 def fmt_pct(x: float) -> str:
     return "–" if pd.isna(x) else f"{x:.1f}%"
 
 def fmt_stat(x: float, stat: str) -> str:
     return fmt_dollars(x) if STATS[stat]["unit"] == "$" else fmt_pct(x)
 
-def hover_value(stat: str, field: str) -> str: #Plotly hover snippet for one number
+def hover_value(stat: str, field: str) -> str: 
     if STATS[stat]["unit"] == "$":
         return "$%{" + field + ":,.0f}"
     return "%{" + field + ":.1f}%"
@@ -924,7 +926,7 @@ def new_fig(title: str, **layout_kwargs) -> go.Figure:
 
 PLOTLY_CONFIG = {"displaylogo": False}  #toolbar options shown when hovering a chart
 
-def show_chart(where, fig: go.Figure, key: str) -> None: #Draw a figure in a column/container. theme=None keeps the og style
+def show_chart(where, fig: go.Figure, key: str) -> None: 
     where.plotly_chart(fig, theme=None, key=key, config=PLOTLY_CONFIG)
 
 def empty_fig(message: str, height: int = 300) -> go.Figure:
@@ -1054,7 +1056,7 @@ def fig_group_stat(summary: pd.DataFrame, stat: str, overall: float, show_ci: bo
 
 def fig_group_composition(grp: pd.Series, band_detail: pd.Series,
                           order: list[str]) -> go.Figure:
-#100% stacked bars: how each group splits across five 2024 spending bands
+#100% stacked bars of how each group splits across five 2024 spending bands
     if not order:
         return empty_fig("No groups to show")
     d = pd.DataFrame({"g": grp.astype(str), "b": band_detail})
@@ -1244,7 +1246,6 @@ def persona_label(name: str) -> tuple[str, str, str]:
     return PERSONAS.get(name, (name.replace("_", " ").title(), "👤", ""))
 
 def find_persona(bundle: dict, answers: dict) -> dict:
-    #K-means assigns the persona whose center is nearest in the model's 10-dimensional PCA space.
     #"match" turns the 6 distances into shares that add to 100% 
     X = pd.DataFrame([answers])[bundle["profile_questions"]].astype(float)
     pm = bundle["persona_model"]
@@ -1271,14 +1272,13 @@ def summary_col(summary: pd.DataFrame, *words: str) -> str:
     return next(c for c in summary.columns if all(w in c.lower() for w in words))
 
 def readable_signature(text: str) -> str:
-    #"dx_chol 2.0x, dx_hibp 2.0x" -> "high cholesterol 2.0×, high blood pressure 2.0×"
-    for var in sorted(PROFILE_SHORT, key=len, reverse=True):  #longest first: iadl_help before adl_help
+    for var in sorted(PROFILE_SHORT, key=len, reverse=True):  
         text = text.replace(var, PROFILE_SHORT[var])
-    return re.sub(r"(\d)x\b", r"\1×", text)
+    return re.sub(r"(\d+(?:\.\d+)?)x\b", lambda m: f"{float(m.group(1)):.0f}×"
+                  if float(m.group(1)) >= 10 else f"{float(m.group(1)):g}×", text)
 
 def typical_answers(df: pd.DataFrame, questions: list[str]) -> dict:
     #A "typical adult": median for ages/counts/income, most common answer otherwise. 
-    #Used as the cost form's starting answers and as the comparison point in the "What Moves Your Estimate" chart.
     out = {}
     for q in questions:
         s = df[q].dropna()
@@ -1289,7 +1289,6 @@ def typical_answers(df: pd.DataFrame, questions: list[str]) -> dict:
     return out
 
 def model_options(bundle: dict, col: str) -> list:
-    #answers the model was trained on (raw CSV values), in the registry's display order
     raw = list(bundle["input_examples"][col])
     order = list(VARIABLES.get(col, {}).get("levels", {}))
     return [v for v in order if v in raw] + [v for v in raw if v not in order]
@@ -1304,17 +1303,32 @@ def answer_text(col: str, value) -> str:
     return VARIABLES.get(col, {}).get("levels", {}).get(value, str(value).title())
 
 def estimate_cost(bundle: dict, answers: dict) -> dict:
-    #Ridge and gradient boosting predict using log(1 + 2024 $); 
-    #np.expm1 converts back to dollars (median-like cost.)
+    #Ridge predicts log(1 + 2024 $); np.expm1 converts back to dollars (median-like cost.)
     q = pd.DataFrame([answers])[bundle["questions"]]
     tw = bundle["twins"]
     _, idx = tw["nn"].kneighbors(tw["pre"].transform(q))
     spent = tw["dollars"][idx[0]]  #2024 dollars of the 40 most similar adults
-    return {"ridge": float(np.expm1(bundle["ridge"].predict(q)[0])),
-            "gbm": float(np.expm1(bundle["gbm"].predict(q)[0])),
+    return {"ridge": max(0.0, float(np.expm1(bundle["ridge"].predict(q)[0]))),  #$0 floor
             "twins": spent, "median": float(np.median(spent)),
             "low": float(np.percentile(spent, 10)), "high": float(np.percentile(spent, 90)),
             "p_zero": float(np.mean(spent == 0)), "p_top": float(np.mean(tw["high"][idx[0]]))}
+
+def similar_adults_text(est: dict, cutoff: float) -> str:
+    n = len(est["twins"])
+    n_zero, n_top = round(est["p_zero"] * n), round(est["p_top"] * n)
+    spread = (f"9 in 10 spent {fmt_dollars(est['high'])} or less" if est["low"] == 0 else
+              f"8 in 10 spent between {fmt_dollars(est['low'])} and {fmt_dollars(est['high'])}")
+    top = (f"{n_top} of the {n} {'was' if n_top == 1 else 'were'}" if n_top else "none of them were") + (
+        f" among the top 20% of spenders ({fmt_dollars(cutoff)} or more)")
+    if est["median"] == 0:  #more than half spent $0
+        first, second = f"{n_zero} of the {n} spent nothing", top
+    else:
+        first = f"about half spent less than {fmt_dollars(est['median'])}"
+        second = (f"all {n} had some healthcare spending" if n_zero == 0 else
+                  f"{n_zero} of the {n} spent nothing") + ", and " + top
+    return (f"Among the {n} adults whose answers are most like yours, {first}, and {spread}. "
+            f"{second[0].upper() + second[1:]}. These are real people's 2024 totals, while your "
+            "estimate comes from a formula fit to all adults, so the two rarely match exactly.")
 
 def cost_drivers(bundle: dict, answers: dict, typical: dict) -> tuple[pd.Series, float, float]:
     #ridge is a straight line on the log scale
@@ -1331,167 +1345,204 @@ def cost_drivers(bundle: dict, answers: dict, typical: dict) -> tuple[pd.Series,
         name = name.removeprefix("missingindicator_")
         owner.append(max((q for q in cols if name == q or name.startswith(q + "_")), key=len))
     pieces = pd.Series(ridge.coef_ * (you - base)).groupby(owner).sum()
-    typical_log = float(bundle["ridge"].predict(pd.DataFrame([typical])[cols])[0])  
+    typical_log = float(bundle["ridge"].predict(pd.DataFrame([typical])[cols])[0])
     return pieces, typical_log, typical_log + float(pieces.sum())
+
+def answer_shares(pieces: pd.Series, typical_log: float) -> pd.Series:
+    d = pieces[pieces.abs() > 1e-6]
+    mult = np.exp(d.to_numpy())  #how much each answer multiplies (1 + estimate)
+    n = len(mult)
+    weight = np.array([math.factorial(k) * math.factorial(n - 1 - k) for k in range(n)]) / math.factorial(n)
+    shares = []
+    for i in range(n):
+        combos = np.array([1.0])  #combos[k]= sum of products of k of the other multipliers
+        for other in np.delete(mult, i):
+            combos = np.convolve(combos, [1.0, other])
+        shares.append(np.exp(typical_log) * (mult[i] - 1) * float(weight @ combos))
+    return pd.Series(shares, index=d.index, dtype=float)
 
 def fig_persona_match(match: pd.Series, best: str) -> go.Figure:
     names = [persona_label(p)[0] for p in match.index]
-    fig = new_fig("Your Match With Each Persona", subtitle="Shares of closeness; they add to 100%",
+    fig = new_fig("Your Match With Each Persona",
+                  subtitle="Closeness to each · adds up to 100%",
                   height=330, bargap=0.35, xaxis={"range": [0, 118], "ticksuffix": "%", "dtick": 50},
                   yaxis={"type": "category", "categoryorder": "array", "categoryarray": names,
                          "autorange": "reversed"})
     fig.add_bar(x=match.to_numpy() * 100, y=names, orientation="h",
                 marker_color=[C["primary"] if p == best else C["muted"] for p in match.index],
                 text=[f"{v:.0%}" for v in match.to_numpy()], textposition="outside", cliponaxis=False,
-                hovertemplate="<b>%{y}</b><br>Match share: %{x:.0f}%<extra></extra>")
+                hovertemplate="<b>%{y}</b><br>Match strength: %{x:.0f}%<extra></extra>")
     return fig
 
 def fig_persona_map(space: dict, summary: pd.DataFrame, you: np.ndarray, best: str) -> go.Figure:
-    #all adults are gray dots, the six persona centers as labeled dots (sized by group share), individual's spot is a star. 
+    #all adults are gray dots, the six persona centers as labeled dots (sized by group share), individual
     pts, centers = space["points"], space["centers"]
     names = list(centers)
     share_col = summary_col(summary, "proportion")
     share = np.array([float(summary.loc[n, share_col]) if n in summary.index else 0.05
                       for n in names])
-    x_lo, x_hi = min(-3.0, you[0] - 0.8), max(7.3, you[0] + 0.8)
+    x_lo, x_hi = min(-3.2, you[0] - 1.4), max(7.3, you[0] + 0.8)  #room for "You" left of the star
     y_lo, y_hi = min(-4.6, you[1] - 0.8), max(4.4, you[1] + 0.8)
-    text_pos = ["top right" if centers[n][0] < -0.5 else "top left" if centers[n][0] > 4.5
-                else "top center" for n in names]
+    label_pos = {"generally_healthy": "bottom right", "mobility_impared": "middle right",
+                 "needs_daily_living_help": "top left"}
+    text_pos = [label_pos.get(n, "top center") for n in names]
+    cx, cy = [centers[n][0] for n in names], [centers[n][1] for n in names]
+    labels = [persona_label(n)[0] for n in names]
+    halo = {"size": 12, "color": C["font"], "shadow": "auto"}
     fig = new_fig("Where You Sit Among the Six Personas",
                   subtitle="Gray Dots = Other Adults · ★ = you", height=470,
-                  xaxis={"range": [x_lo, x_hi], "zeroline": False,
-                         "title": {"text": "Overall Sickness & Limitation"}},
-                  yaxis={"range": [y_lo, y_hi], "zeroline": False,
-                         "title": {"text": " Needs Daily-Living Help  ·  Heart Disease "}})
+                  xaxis={"range": [x_lo, x_hi], "zeroline": False, "showticklabels": False,
+                         "title": {"text": "Left = Healthier  ·  Right = More Illness & Limitation"}},
+                  yaxis={"range": [y_lo, y_hi], "zeroline": False, "showticklabels": False,
+                         "title": {"text": "Down = Needs Daily-Living Help  ·  Up = Heart Disease"}})
     fig.add_scatter(x=pts[:, 0], y=pts[:, 1], mode="markers", hoverinfo="skip", showlegend=False,
                     marker={"size": 3, "color": C["neutral"], "opacity": 0.3})
-    fig.add_scatter(x=[centers[n][0] for n in names], y=[centers[n][1] for n in names],
-                    mode="markers+text", text=[persona_label(n)[0] for n in names],
-                    textposition=text_pos, textfont={"size": 12, "color": C["font"]},
+    fig.add_scatter(x=cx, y=cy, mode="markers", text=labels,
                     marker={"size": 10 + 34 * np.sqrt(share),
                             "color": [C["primary"] if n == best else C["secondary"] for n in names],
                             "line": {"color": C["surface"], "width": 2}},
                     customdata=share * 100, showlegend=False,
                     hovertemplate="<b>%{text}</b><br>%{customdata:.0f}% of adults<extra></extra>")
     fig.add_scatter(x=[you[0]], y=[you[1]], mode="markers+text", text=["You"],
-                    textposition="bottom center", textfont={"size": 13, "color": C["font"]},
+                    textposition="middle left", textfont={**halo, "size": 13},
                     marker={"symbol": "star", "size": 22, "color": C["ink"],
                             "line": {"color": C["surface"], "width": 1.5}},
                     showlegend=False, hovertemplate="<b>You</b><extra></extra>")
+    fig.add_scatter(x=cx, y=cy, mode="text", text=labels, textposition=text_pos, textfont=halo,
+                    hoverinfo="skip", showlegend=False)
     return fig
 
-PERSONA_TABLE_FORMATS = {  
-    "Share of Adults": "%.0f%%", "Avg Age": "%.0f", "Fair/Poor Health": "%.0f%%",
-    "Median 2024": "$%,d", "Mean 2024": "$%,d", "Spent $0": "%.0f%%", "Top-20% Spender": "%.0f%%",
+PERSONA_TABLE_FORMATS = {
+    #column: (number format, header tooltip)
+    "Median 2024": ("$%,d", "Half of this persona's adults spent less than this in 2024 (all payers)."),
+    "Top-20%": ("%.0f%%", "Share whose 2024 spending was in the top 20% of all adults."),
+    "Spent $0": ("%.0f%%", "Share with no healthcare spending in 2024."),
+    "% of Adults": ("%.0f%%", "Share of all adults who fall in this persona."),
+    "Avg Age": ("%.0f", "Average age."),
+    "Fair/Poor Health": ("%.0f%%", "Share who rate their own health fair or poor."),
 }
+TRAITS_COL = "Most Distinctive Traits (× as Common as Average)"
 
 def persona_table(summary: pd.DataFrame, best: str):
-    #the six personas (training-set profile saved with the model) ordered cheapest to most expensive.
+    #the six personas rdered cheapest to most expensive.
     #individual persona's row highlighted.
     s = summary
     pct = lambda *words: (s[summary_col(s, *words)] * 100).to_numpy()
     table = pd.DataFrame({
         "Persona": [f"{persona_label(p)[1]} {persona_label(p)[0]}" + ("  ← you" if p == best else "")
                     for p in s.index],
-        "Share of Adults": pct("proportion"),
+        TRAITS_COL: [readable_signature(str(v)) for v in s[summary_col(s, "signature")]],
+        "Median 2024": s[summary_col(s, "median")].round().astype(int).to_numpy(),
+        "Top-20%": pct("top"),
+        "Spent $0": pct("$0"),
+        "% of Adults": pct("proportion"),
         "Avg Age": s[summary_col(s, "avg", "age")].to_numpy(),
         "Fair/Poor Health": pct("fair"),
-        "Median 2024": s[summary_col(s, "median")].round().astype(int).to_numpy(),
-        "Mean 2024": s[summary_col(s, "mean")].round().astype(int).to_numpy(),
-        "Spent $0": pct("$0"),
-        "Top-20% Spender": pct("top"),
-        "What's Distinctive (vs. Average)": [readable_signature(str(v))
-                                             for v in s[summary_col(s, "signature")]],
     }, index=s.index)
     tint = f"background-color: {C['tint_match']}"
     return table.style.apply(lambda row: [tint if row.name == best else ""] * len(row), axis=1)
 
-DOLLAR_TICKS = [0, 100, 1_000, 10_000, 100_000]  #tick marks for charts drawn on log(1 + $)
-
-def fig_cost_spectrum(est: dict, everyone: np.ndarray, cutoff: float) -> go.Figure:
-    #individual estimate against two distributions on a log-dollar axis: all adults and the 40 adults most similar 
-    #dots = their actual 2024 spending
-    rows = [("All Adults", everyone), ("Your 40 Most Similar Adults", est["twins"])]
-    x_max = float(np.log1p(max(250_000, est["ridge"], np.max(est["twins"])) * 1.3))
+def fig_cost_spectrum(est: dict, everyone: np.ndarray) -> go.Figure:
+    #share of people in each 2024 spending range 
+    #your 40 most similar adults vs. all adults. 
+    def share_by_range(values) -> pd.Series:
+        ranges = pd.cut(pd.Series(values, dtype=float), SPEND_EDGES, right=False,
+                        labels=SPEND_LABELS_SHORT)
+        return ranges.value_counts().reindex(SPEND_LABELS_SHORT, fill_value=0)
+    twin_counts = share_by_range(est["twins"])
+    twin_pct = twin_counts / twin_counts.sum() * 100
+    all_pct = share_by_range(everyone) / len(everyone) * 100
+    #range with your estimate
+    spot = int(np.searchsorted(SPEND_EDGES, round(est["ridge"]), side="right")) - 1
+    y_top = float(max(twin_pct.max(), all_pct.max())) * 1.3 + 5  #room for labels above the bars
     fig = new_fig("Your Estimate vs. What Adults Actually Spent in 2024",
-                  subtitle="Thick Bar = Middle 50% · Thin Bar = Middle 80% · White Tick = Median", height=350,
-                  xaxis={"tickvals": np.log1p(DOLLAR_TICKS).tolist(),
-                         "ticktext": ["$0", "$100", "$1K", "$10K", "$100K"],
-                         "range": [-0.4, x_max],
-                         "title": {"text": "2024 Spending (Log-Scaled)"}},
-                  yaxis={"tickvals": [0, 1], "ticktext": [r[0] for r in rows], "range": [1.7, -0.8],
-                         "showgrid": False, "zeroline": False})
-    for y, (label, values) in enumerate(rows):
-        p10, p25, p50, p75, p90 = np.percentile(values, [10, 25, 50, 75, 90])
-        hover = (f"<b>{label}</b><br>Median ${p50:,.0f}<br>Middle 50%: ${p25:,.0f} to ${p75:,.0f}"
-                 f"<br>Middle 80%: ${p10:,.0f} to ${p90:,.0f}<extra></extra>")
-        fig.add_scatter(x=np.log1p([p10, p90]), y=[y, y], mode="lines", hoverinfo="skip",
-                        line={"color": C["secondary"], "width": 4}, showlegend=False)
-        fig.add_scatter(x=np.log1p([p25, p75]), y=[y, y], mode="lines", hoverinfo="skip",
-                        line={"color": C["secondary"], "width": 18}, showlegend=False)
-        fig.add_scatter(x=np.log1p([p50]), y=[y], mode="markers", hovertemplate=hover,
-                        marker={"symbol": "line-ns", "size": 28, "line": {"width": 3, "color": C["ink"]}},
-                        showlegend=False)
-    jitter = np.random.default_rng(RANDOM_SEED).uniform(-0.3, 0.3, len(est["twins"]))
-    fig.add_scatter(x=np.log1p(est["twins"]), y=1 + jitter, mode="markers", showlegend=False,
-                    marker={"size": 7, "color": C["primary"], "opacity": 0.8,
-                            "line": {"color": C["surface"], "width": 1}},
-                    customdata=est["twins"],
-                    hovertemplate="One similar adult spent $%{customdata:,.0f}<extra></extra>")
-    x_est = float(np.log1p(est["ridge"]))
-    right_half = x_est > (x_max - 0.4) / 2  #then the label goes on the line's left, inside the plot
-    fig.add_vline(x=x_est, line={"color": C["ink"], "width": 2, "dash": "dash"})
-    fig.add_annotation(x=x_est, y=-0.62, text=f"<b>Your estimate: {fmt_dollars(est['ridge'])}</b>",
-                       showarrow=False, xanchor="right" if right_half else "left",
-                       xshift=-5 if right_half else 5, font={"size": 12, "color": C["font"]})
-    fig.add_vline(x=float(np.log1p(cutoff)), line={"color": C["neutral"], "width": 1.5, "dash": "dot"})
-    fig.add_annotation(x=float(np.log1p(cutoff)), y=1.55, text=f"Top 20% starts at {fmt_dollars(cutoff)}",
-                       showarrow=False, xanchor="right", xshift=-5, font={"size": 11, "color": C["font"]})
+                  subtitle="Share of people in each 2024 spending range · shaded = the range with your "
+                           "estimate", height=420, legend=True, barmode="group", bargap=0.25,
+                  bargroupgap=0.06,
+                  xaxis={"type": "category", "title": {"text": "2024 Healthcare Spending (All Payers)"}},
+                  yaxis={"ticksuffix": "%", "range": [0, y_top], "title": {"text": "Share of People"}})
+    fig.add_vrect(x0=spot - 0.5, x1=spot + 0.5, fillcolor=C["tint_match"], opacity=1, layer="below",
+                  line={"color": C["primary"], "width": 1.5, "dash": "dot"})  #outline: the tint is faint
+    fig.add_bar(x=SPEND_LABELS_SHORT, y=twin_pct, name="Your 40 Most Similar Adults",
+                marker_color=C["primary"], customdata=twin_counts.to_numpy(),
+                text=[f"{n}/40" if n else "" for n in twin_counts], textposition="outside",
+                textfont={"size": 11, "color": C["font"]}, cliponaxis=False,
+                hovertemplate="<b>%{x}</b><br>%{customdata} of your 40 most similar adults "
+                              "(%{y:.0f}%)<extra></extra>")
+    fig.add_bar(x=SPEND_LABELS_SHORT, y=all_pct, name="All Adults", marker_color=C["secondary"],
+                hovertemplate="<b>%{x}</b><br>%{y:.1f}% of all adults<extra></extra>")
+    edge = "left" if spot <= 1 else "right" if spot >= len(SPEND_LABELS_SHORT) - 2 else "center"
+    fig.add_annotation(x=spot - 0.45 if edge == "left" else spot + 0.45 if edge == "right" else spot,
+                       y=y_top, yanchor="top", xanchor=edge, showarrow=False,
+                       text=f"<b>Your estimate: {fmt_estimate(est['ridge'])}</b>",
+                       font={"size": 13, "color": C["font"]})
     return fig
 
-def fig_cost_drivers(pieces: pd.Series, labels: dict, typical_cost: float,
-                     your_cost: float) -> go.Figure:
-    #one bar per answer that differs from the typical adult. 
-    #bars sit on a log scale, so ×2 and ×1/2 are the same lengthth
-    #Red = raises the estimate, blue = lowers it.
-    d = pieces[pieces.abs() > 1e-6].sort_values(key=np.abs, ascending=False)
+def fig_cost_drivers(shares: pd.Series, pieces: pd.Series, labels: dict, typical_log: float,
+                     typical_hover: str) -> go.Figure:
+    d = pd.concat([shares[shares > 0].sort_values(ascending=False),
+                   shares[shares < 0].sort_values()])
     if d.empty:
         return empty_fig("These are the typical adult's answers.<br>Change any answer above and press "
                          "the button<br>to see what moves your estimate.", height=330)
-    names = [labels[q] for q in d.index]
-    pct = (np.exp(d.to_numpy()) - 1) * 100
-    lim = float(np.abs(d).max()) * 1.4 + 0.1
-    factors = [f for f in (1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16) if abs(np.log(f)) <= lim]
-    fig = new_fig("What Moves Your Estimate",
-                  subtitle=f"vs. a typical adult: {fmt_dollars(typical_cost)} → you: "
-                           f"{fmt_dollars(your_cost)}",
-                  height=max(330, 34 * len(d) + 160), bargap=0.3,
-                  xaxis={"range": [-lim, lim], "tickvals": np.log(factors).tolist(),
-                         "ticktext": [f"×{f:g}" if f >= 1 else f"×1/{1 / f:g}" for f in factors],
-                         "zeroline": True, "zerolinecolor": C["ink"],
-                         "title": {"text": "Multiplies the Estimate By (log scale)"}},
+    start = float(np.expm1(typical_log))
+    running = start + np.r_[0.0, np.cumsum(d.to_numpy())]
+    names = ["Typical adult"] + [labels[q] for q in d.index] + ["Your estimate"]
+
+    def step_text(s: float) -> str:  #cents for steps under $1 (no "−$0")
+        a = abs(s)
+        return ("+" if s >= 0 else "−") + (fmt_dollars(a) if a >= 1 else f"${a:.2f}" if a >= 0.005
+                                           else "<$0.01")
+    alone = np.expm1(typical_log + pieces[d.index].to_numpy()) / start - 1  #one answer changed
+    text = [fmt_dollars(start)] + [step_text(s) for s in d] + [fmt_estimate(running[-1])]
+    hover = ([typical_hover]
+             + [f"Share of the gap between a typical adult and you: {step_text(s)}<br>On its own, this "
+                f"answer changes a typical adult's estimate by {a:+.0%}" for s, a in zip(d, alone)]
+             + ["The model's estimate for your answers"])
+    top = max(float(running.max()), 1.0)
+    rough = top * 1.18 / 5
+    mag = 10 ** np.floor(np.log10(rough))
+    tick_step = next(m * mag for m in (1, 2, 2.5, 5, 10) if rough <= m * mag)
+    ticks = np.arange(0, top * 1.18, tick_step)
+    fig = new_fig("How Your Answers Change the Estimate",
+                  subtitle="From a typical adult to you · answers that raise it, then those that lower "
+                           "it, biggest first",
+                  height=max(330, 38 * len(names) + 130),
+                  xaxis={"range": [-0.22 * top, top * 1.18], "tickvals": ticks.tolist(),
+                         "ticktext": [fmt_dollars(t) for t in ticks], "zeroline": False,
+                         "title": {"text": "Estimated 2024 Spending"}},
                   yaxis={"type": "category", "categoryorder": "array", "categoryarray": names,
                          "autorange": "reversed"})
-    fig.add_bar(x=d.to_numpy(), y=names, orientation="h",
-                marker_color=[C["higher"] if v > 0 else C["lower"] for v in d.to_numpy()],
-                text=[f"{v:+.0f}%" for v in pct], textposition="outside", cliponaxis=False,
-                customdata=pct, hovertemplate="<b>%{y}</b><br>%{customdata:+.0f}% vs. the typical adult"
-                                              "<extra></extra>")
+    fig.add_trace(go.Waterfall(
+        orientation="h", y=names, x=[start, *d.to_numpy(), running[-1]],
+        measure=["absolute"] + ["relative"] * len(d) + ["total"],
+        text=text, textposition="outside", cliponaxis=False, textfont={"color": C["font"]},
+        increasing={"marker": {"color": C["higher"]}}, decreasing={"marker": {"color": C["lower"]}},
+        totals={"marker": {"color": C["primary"]}},
+        connector={"line": {"color": C["neutral"], "width": 1}},
+        customdata=hover, hovertemplate="<b>%{y}</b><br>%{customdata}<extra></extra>"))
     return fig
 
 def fig_model_accuracy() -> go.Figure:
-    names = [n for n, _ in MODEL_TEST_R2]
-    values = [v for _, v in MODEL_TEST_R2]
-    colors = [C["primary"] if "estimate above" in n else C["neutral"] if "reference" in n
+    #each model's test R² shown as the % of the differences in spending it explains
+    base = next(r2 for label, r2, _ in MODEL_TEST_R2 if label == ACCURACY_BASELINE)
+    names = [label for label, _, _ in MODEL_TEST_R2]
+    explained = [r2 * 100 for _, r2, _ in MODEL_TEST_R2]
+    colors = [C["primary"] if "your estimate" in n else C["muted"] if "comparison" in n
               else C["secondary"] for n in names]
-    fig = new_fig("How Close Do 11 Questions Get to All 123 Predictors?",
-                  subtitle="Test R² on the log scale (1,416 adults the models never saw)", height=340,
-                  bargap=0.3, xaxis={"range": [0, 0.62], "title": {"text": "Test R² (log scale)"}},
+    fig = new_fig("How Close Do 11 Questions Get to All 123?",
+                  subtitle="Share of the differences in 2024 spending each model explains, tested on "
+                           "1,416 adults it never saw", height=360, bargap=0.3,
+                  xaxis={"range": [0, 100], "ticksuffix": "%", "dtick": 25,
+                         "title": {"text": "Share of Differences in Spending Explained"}},
                   yaxis={"type": "category", "categoryorder": "array", "categoryarray": names,
                          "autorange": "reversed"})
-    fig.add_bar(x=values, y=names, orientation="h", marker_color=colors,
-                text=[f"{v:.3f}" for v in values], textposition="outside", cliponaxis=False,
-                hovertemplate="<b>%{y}</b><br>Test R² %{x:.3f}<extra></extra>")
+    fig.add_bar(x=explained, y=names, orientation="h", marker_color=colors,
+                text=[f"{v:.0f}%" for v in explained], textposition="outside", cliponaxis=False,
+                customdata=[[r2, model, f"{r2 / base:.0%}"] for _, r2, model in MODEL_TEST_R2],
+                hovertemplate="<b>%{y}</b><br>Explains %{x:.0f}% of the differences (test R² "
+                              "%{customdata[0]:.3f})<br>%{customdata[2]} as much as the ridge model "
+                              "with all 123 predictors<br>Method: %{customdata[1]}<extra></extra>")
     return fig
 
 #[5] page: header + sidebar filters
@@ -1521,7 +1572,7 @@ t2.markdown(
     "**|** **Outcome:** Total 2024 Healthcare Spending, All Payers **|** "
     "[MEPS Codebook](https://meps.ahrq.gov/mepsweb/data_stats/download_data_files_codebook.jsp?PUFId=H257)")
 
-#Sidebar: population filters + display options
+#Sidebar has population filters + display options
 AGE_MIN, AGE_MAX = int(df["age"].min()), int(df["age"].max())
 FILTER_COLS = [(col, label) for col, label in SIDEBAR_FILTERS if col in groups]
 
@@ -1581,10 +1632,9 @@ with st.spinner("Updating report..."):
     high_pct, high_pct_all = sel[HIGH_COST].mean() * 100, df[HIGH_COST].mean() * 100
     zero24, zero23 = (y24 == 0).mean() * 100, (y23 == 0).mean() * 100
 
-    #KPI cards: value + a change ("delta") line
-    #Spending increases show red (delta_color="inverse"), as rising cost would.
+    #KPI cards: value + change (delta) line
     m1, m2, m3, m4, m5 = st.columns(5)
-    card = {"border": True, "height": "stretch"}  #equal-height cards in the row
+    card = {"border": True, "height": "stretch"}  
     m1.metric("Adults in Selection", f"{n_sel:,}", f"{n_sel / N_ALL:.0%} of all {N_ALL:,}",
               delta_color="off", delta_arrow="off", **card,
               help="Unweighted count of MEPS Panel 28 adults matching the sidebar filters.")
@@ -1887,10 +1937,12 @@ with st.spinner("Updating report..."):
             #Models tab (estimate_cost() / find_persona() in [4b], using MODEL_PATH). 
             #This tab only looks up real adults who match the chosen groups.
 
-    #[8]score one person's answers with the saved models.
-    #To change question wording or persona names, edit PERSONAS / PROFILE_* / COST_QUESTIONS in [0].
+    #[8]score one person's answers with the models.
     with tab_models:
         st.markdown("#### Predicting 2024 Spending Without Last Year's Bills")
+        st.caption("**1. Health Profile:** see which of six health groups you're most like. "
+                   "**2. Cost estimate:** answer 11 quick questions for an estimated 2024 cost. "
+                   "Change any answer and press the button to update the results.")
         bundle, model_note = get_models()
         if bundle is None:
             st.warning(model_note)
@@ -1901,13 +1953,13 @@ with st.spinner("Updating report..."):
             #nearest of the six personas
             with st.container(border=True):
                 st.markdown("##### 🩺 Health Profile: Which Health Persona Are You Closest To?")
-                st.caption("These 21 questions groups adults "
+                st.caption("These 21 questions group adults "
                            "into six health personas using only diagnoses, self-rated health and "
                            "limitations.")
                 with st.form("persona_form"):
                     st.markdown("**Has a doctor ever told you that you have...**")
-                    dx_cols = st.columns(4)
-                    profile_answers = {col: float(dx_cols[i % 4].checkbox(label, key=f"hp_{col}"))
+                    dx_cols = st.columns(2)
+                    profile_answers = {col: float(dx_cols[i % 2].checkbox(label, key=f"hp_{col}"))
                                        for i, (col, label) in enumerate(PROFILE_DIAGNOSES.items())}
                     st.markdown("**How would you rate your...**")
                     rating_cols = st.columns(2)
@@ -1916,9 +1968,8 @@ with st.spinner("Updating report..."):
                             label, options=list(HEALTH_5), value=2, format_func=HEALTH_5.get,
                             key=f"hp_{col}"))
                     st.markdown("**Because of your health, do you...**")
-                    limit_cols = st.columns(2)
-                    for i, (col, label) in enumerate(PROFILE_LIMITS.items()):
-                        profile_answers[col] = float(limit_cols[i % 2].checkbox(label, key=f"hp_{col}"))
+                    for col, label in PROFILE_LIMITS.items():
+                        profile_answers[col] = float(st.checkbox(label, key=f"hp_{col}"))
                     st.caption("Limitations are defined using MEPS survey criteria.")
                     st.form_submit_button("Find My Persona", type="primary")
                 #MEPS's any_limitation is always "yes" when ADL help, IADL help or a walking limit is
@@ -1934,14 +1985,14 @@ with st.spinner("Updating report..."):
                 st.caption(desc)
                 r2, r3, r4 = st.columns(3)
                 card = {"border": True, "height": "stretch"}
-                r2.metric("Match Share", f"{persona['match'][best]:.0%}", **card,
-                          help="Closeness to this persona's center compared with the other five "
-                               "(the shares add to 100%). Not a probability.")
+                r2.metric("Match Strength", f"{persona['match'][best]:.0%}", **card,
+                          help="How close your answers are to this persona compared with the other "
+                               "five (the six shares add to 100%). Not a probability.")
                 r3.metric("Median 2024 Spending",
                           fmt_dollars(p_summary.loc[best, summary_col(p_summary, "median")])
                           if in_summary else "–", **card,
-                          help="Median 2024 spending of the training adults in this persona "
-                               "(the notebook's persona table).")
+                          help="Half of the survey adults in this persona spent less than this in "
+                               "2024 and half spent more (all payers).")
                 r4.metric("Top-20% Spenders",
                           f"{p_summary.loc[best, summary_col(p_summary, 'top')]:.0%}"
                           if in_summary else "–", **card,
@@ -1952,19 +2003,19 @@ with st.spinner("Updating report..."):
                 show_chart(left, fig_persona_match(persona["match"], best), key="persona_match_chart")
                 show_chart(right, fig_persona_map(space, p_summary, persona["pcs"], best),
                            key="persona_map_chart")
-                st.caption(f"The axes are the persona model's first two components: Daily-Living Help and Heart Disease "
-                           f"({space['pc12_share']:.0%} of the variation in the 21 answers). "
-                           "Left to right goes from no limitations to more illnesses and limitation. Up movement indicates "
-                           "heart disease. Down movement indicates needing daily-living help. The model assigns your "
-                           "persona using all 10 components, so the closest dot on this map is not always the model's persona.")
+                st.caption(f"**Reading the map:** each gray dot is an adult in the survey, the larger dots "
+                           "are the centers of the six personas, and ★ is you. Farther right means more "
+                           "illness and limitation; up means heart disease; down means needing help with "
+                           "daily activities. The map flattens all 21 answers into these two directions "
+                           f"({space['pc12_share']:.0%} of their variation), so the dot nearest your star "
+                           "is usually, but not always, your persona.")
                 st.markdown("**The Six Health Personas** (cheapest to most expensive)")
                 st.dataframe(persona_table(p_summary, best), hide_index=True,
                              column_config={
-                                 **{col: st.column_config.NumberColumn(format=fmt)
-                                    for col, fmt in PERSONA_TABLE_FORMATS.items()},
-                                 "Persona": st.column_config.TextColumn(width="medium"),
-                                 "What's Distinctive (vs. Average)": st.column_config.TextColumn(
-                                     width="large"),
+                                 **{col: st.column_config.NumberColumn(format=fmt, help=tip)
+                                    for col, (fmt, tip) in PERSONA_TABLE_FORMATS.items()},
+                                 "Persona": st.column_config.TextColumn(width=190),
+                                 TRAITS_COL: st.column_config.TextColumn(width=430),
                              })
 
             #Short questionnaire and 2024 cost in dollars with the 40 most similar adults for the range
@@ -1973,7 +2024,7 @@ with st.spinner("Updating report..."):
                 typical = typical_answers(df, bundle["questions"])
 
                 def pick(container, col: str, widget: str):
-                    #one form widget for a categorical question, starting at the typical answer
+                    #one widget for a categorical question starting at the typical answer
                     options = model_options(bundle, col)
                     index = options.index(typical[col]) if typical[col] in options else 0
                     label = COST_QUESTIONS[col][0]
@@ -2004,7 +2055,9 @@ with st.spinner("Updating report..."):
                     cost_answers["poverty_pct"] = float(b3.number_input(
                         COST_QUESTIONS["poverty_pct"][0], min_value=0, max_value=3300,
                         value=int(typical["poverty_pct"]), step=25, key="cq_poverty_pct",
-                        help="100% = income at the federal poverty line; 200% = twice that. MEPS "
+                        help="100% = income at the federal poverty line; 200% = twice that. For "
+                             "example, 200% is roughly $31,000 a year for one person or $62,000 for a "
+                             "family of four (2023 Census poverty thresholds, which MEPS uses). MEPS "
                              "groups: under 100% poor, 100-124% near poor, 125-199% low, 200-399% "
                              "middle, 400%+ high income."))
                     c1, c2, c3 = st.columns(3)
@@ -2021,43 +2074,61 @@ with st.spinner("Updating report..."):
                     st.form_submit_button("Estimate My 2024 Cost", type="primary")
 
                 est = estimate_cost(bundle, cost_answers)
-                pieces, typical_log, your_log = cost_drivers(bundle, cost_answers, typical)
-                e1, e2, e3 = st.columns(3)
-                e1.metric("Typical 2024 Cost", fmt_dollars(est["ridge"]),
-                          f"gradient boosting: {fmt_dollars(est['gbm'])}", delta_color="off",
-                          delta_arrow="off", **card,
-                          help="The 11-question ridge model. Its predicted log cost converted "
-                               "back to dollars, a typical (median-like) value, not an average. "
-                               "Gradient boosting (a tree-based model on the same answers) is shown "
-                               "as a second opinion.")
-                e2.metric("Similar Adults' Median", fmt_dollars(est["median"]),
-                          f"80%: {fmt_dollars(est['low'])}–{fmt_dollars(est['high'])}",
-                          delta_color="off", delta_arrow="off", **card,
-                          help="The 40 adults whose answers to these 11 "
-                               "questions are closest to yours, and what they actually spent in 2024.")
-                e3.metric("Chance of $0 / Top 20%", f"{est['p_zero']:.0%} / {est['p_top']:.0%}", **card,
-                          help="Share of your 40 most similar adults who spent nothing / who were "
-                               "top-20% spenders in 2024.")
-                show_chart(st, fig_cost_spectrum(est, df[OUTCOME].to_numpy(dtype=float), cutoff),
+                pieces, typical_log, _ = cost_drivers(bundle, cost_answers, typical)
+                st.markdown("#### Your estimated total 2024 healthcare spending: "
+                            f"{fmt_estimate(est['ridge'])}")
+                st.caption("Total means everything paid for your care by insurance, government "
+                           "programs and you combined, not just out-of-pocket costs. It is the model's "
+                           "single best guess, not a bill.")
+                note_slot = st.container()
+                if est["ridge"] > df[OUTCOME].max():  #very unusual answers push the model past the data
+                    note_slot.warning(f"This estimate is higher than any real 2024 total in the data "
+                                      f"({fmt_dollars(df[OUTCOME].max())}), so the model is guessing "
+                                      "beyond what it has seen. The 40 most similar adults are a better "
+                                      "guide here.", icon=":material/warning:")
+                elif est["ridge"] > est["high"] or est["ridge"] < est["low"]:
+                    note_slot.info(f"Your estimate is {'above' if est['ridge'] > est['high'] else 'below'}"
+                                   " what most of your 40 most similar adults spent. The formula and "
+                                   "these adults disagree for answers like yours, so their spending in "
+                                   "the chart below is the better guide.", icon=":material/info:")
+                st.caption(similar_adults_text(est, cutoff))
+                show_chart(st, fig_cost_spectrum(est, df[OUTCOME].to_numpy(dtype=float)),
                            key="cost_spectrum_chart")
                 driver_labels = {q: f"{COST_QUESTIONS[q][1]}: {answer_text(q, cost_answers[q])}"
                                  for q in bundle["questions"]}
+                typical_items = [f"{COST_QUESTIONS[q][1]}: {answer_text(q, typical[q])}"
+                                 for q in COST_QUESTIONS if q in typical]  #form order
+                typical_hover = "Estimate for a typical adult:<br>" + "<br>".join(
+                    " · ".join(typical_items[i:i + 4]) for i in range(0, len(typical_items), 4))
+                drivers_slot = st.container()
                 if (pieces.abs() > 1e-6).any():
-                    show_chart(st, fig_cost_drivers(pieces, driver_labels,
-                                                    float(np.expm1(typical_log)),
-                                                    float(np.expm1(your_log))),
+                    show_chart(drivers_slot, fig_cost_drivers(answer_shares(pieces, typical_log), pieces,
+                                                              driver_labels, typical_log, typical_hover),
                                key="cost_drivers_chart")
+                    drivers_slot.caption(
+                        "Each bar is that answer's share of the gap between a typical adult's estimate "
+                        "and yours, so the bars add up exactly. The model's effects multiply, so each "
+                        "share is averaged over every order the answers could be changed in. Hover a "
+                        "bar to see that answer's effect on its own.  \n**Typical adult:** "
+                        + " · ".join(typical_items))
                 else:
-                    st.info("These are a typical adult's answers. Change any answer above and press "
-                            "**Estimate My 2024 Cost** to see what moves your estimate.",
-                            icon=":material/tune:")
-                typical_text = ", ".join(f"{COST_QUESTIONS[q][1].lower()} {answer_text(q, v)}"
-                                         for q, v in typical.items())
+                    drivers_slot.info("These are a typical adult's answers. Change any answer above and "
+                                      "press **Estimate My 2024 Cost** to see what moves your estimate.",
+                                      icon=":material/tune:")
+                test_r2 = {label: value for label, value, _ in MODEL_TEST_R2}
+                ours, all_123 = test_r2["11 questions (your estimate)"], test_r2[ACCURACY_BASELINE]
                 with st.expander("How accurate are these models?"):
                     show_chart(st, fig_model_accuracy(), key="model_accuracy_chart")
-                    st.caption("R² is measured on the log scale for 1,416 adults held out of training. "
-                               "'Number of conditions' partly reflects 2023 care use. MEPS survey weights "
-                               "are not applied.")
+                    st.caption(f"Each bar is the share of the differences in people's 2024 spending that "
+                               f"a model explains (R²), scored on 1,416 adults the models never saw. The "
+                               f"score looks at proportional differences, so a few huge bills don't "
+                               f"dominate. With 11 questions the model explains {ours * 100:.0f}%, "
+                               f"about {ours / all_123:.0%} as much as the {all_123 * 100:.0f}% "
+                               f"explained with all 123 predictors (survey "
+                               f"answers plus condition counts). Even the best model explains only about "
+                               f"half, so a real total can be far from the estimate. 'Number of "
+                               f"conditions' partly reflects 2023 care use, and the survey's population "
+                               f"weights aren't used, so results describe the people surveyed.")
 
 
 #[9]page: footer expanders 
@@ -2080,6 +2151,7 @@ with st.expander("About this Dataset and How to Read the Dashboard"):
   Wilson confidence intervals were used for percentages.
 - **Correlations** are descriptions of one individual variable, not causal effects or measures of model importances.
 """)
+    
 
 with st.expander("Data Dictionary"):
     if data["absent"]:
