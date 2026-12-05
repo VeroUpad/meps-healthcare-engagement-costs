@@ -1024,7 +1024,7 @@ def fig_group_stat(summary: pd.DataFrame, stat: str, overall: float, show_ci: bo
     if s.empty:
         return empty_fig(f"No group has at least {min_n} adults")
     order = s["group"].astype(str).tolist()
-    subtitle = f"Dashed Line = All Adults in Selection ({fmt_stat(overall, stat)})"
+    subtitle = f"The dashed line is the overall mean for all Adults in Selection ({fmt_stat(overall, stat)})"
     if show_ci:
         subtitle += "; Whiskers = 95% Confidence Interval"
     fig = new_fig(f"{STATS[stat]['label']} by group", subtitle=subtitle, legend=True,
@@ -1456,8 +1456,8 @@ def fig_cost_spectrum(est: dict, everyone: np.ndarray) -> go.Figure:
     spot = int(np.searchsorted(SPEND_EDGES, round(est["ridge"]), side="right")) - 1
     y_top = float(max(twin_pct.max(), all_pct.max())) * 1.3 + 5  #room for labels above the bars
     fig = new_fig("Your Estimate vs. What Adults Actually Spent in 2024",
-                  subtitle="Share of people in each 2024 spending range · shaded = the range with your "
-                           "estimate", height=420, legend=True, barmode="group", bargap=0.25,
+                  subtitle="Share of people in each 2024 spending range (Shaded area is the range with your "
+                           "estimate)", height=420, legend=True, barmode="group", bargap=0.25,
                   bargroupgap=0.06,
                   xaxis={"type": "category", "title": {"text": "2024 Healthcare Spending (All Payers)"}},
                   yaxis={"ticksuffix": "%", "range": [0, y_top], "title": {"text": "Share of People"}})
@@ -1933,16 +1933,11 @@ with st.spinner("Updating report..."):
                       **delta_args(high_diff, f"{high_diff:+.1f} pts vs. everyone", 0.05), **card)
             show_chart(st, fig_profile_bands(bands.loc[match, "band_detail"],
                                              bands["band_detail"]), key="profile_chart")
-            #MODEL HOOK (profile): model-based predictions for one person now live in the Predictive
-            #Models tab (estimate_cost() / find_persona() in [4b], using MODEL_PATH). 
-            #This tab only looks up real adults who match the chosen groups.
 
     #[8]score one person's answers with the models.
     with tab_models:
         st.markdown("#### Predicting 2024 Spending Without Last Year's Bills")
-        st.caption("**1. Health Profile:** see which of six health groups you're most like. "
-                   "**2. Cost estimate:** answer 11 quick questions for an estimated 2024 cost. "
-                   "Change any answer and press the button to update the results.")
+        st.caption("Change any answer and press the button to update the results.")
         bundle, model_note = get_models()
         if bundle is None:
             st.warning(model_note)
@@ -2003,12 +1998,10 @@ with st.spinner("Updating report..."):
                 show_chart(left, fig_persona_match(persona["match"], best), key="persona_match_chart")
                 show_chart(right, fig_persona_map(space, p_summary, persona["pcs"], best),
                            key="persona_map_chart")
-                st.caption(f"**Reading the map:** each gray dot is an adult in the survey, the larger dots "
-                           "are the centers of the six personas, and ★ is you. Farther right means more "
-                           "illness and limitation; up means heart disease; down means needing help with "
-                           "daily activities. The map flattens all 21 answers into these two directions "
-                           f"({space['pc12_share']:.0%} of their variation), so the dot nearest your star "
-                           "is usually, but not always, your persona.")
+                st.caption(f"Each gray dot represents an adult in the survey. The large blue dots "
+                           "are the centers of the six personas. Movement farther right means more "
+                           "instances of illness and limitations. Up means heart disease, while down means help with "
+                           "daily activities.")
                 st.markdown("**The Six Health Personas** (cheapest to most expensive)")
                 st.dataframe(persona_table(p_summary, best), hide_index=True,
                              column_config={
@@ -2077,9 +2070,8 @@ with st.spinner("Updating report..."):
                 pieces, typical_log, _ = cost_drivers(bundle, cost_answers, typical)
                 st.markdown("#### Your estimated total 2024 healthcare spending: "
                             f"{fmt_estimate(est['ridge'])}")
-                st.caption("Total means everything paid for your care by insurance, government "
-                           "programs and you combined, not just out-of-pocket costs. It is the model's "
-                           "single best guess, not a bill.")
+                st.caption("'Total' represents everything paid for by insurance, government "
+                           "programs and personal funds combined")
                 note_slot = st.container()
                 if est["ridge"] > df[OUTCOME].max():  #very unusual answers push the model past the data
                     note_slot.warning(f"This estimate is higher than any real 2024 total in the data "
@@ -2107,9 +2099,7 @@ with st.spinner("Updating report..."):
                                key="cost_drivers_chart")
                     drivers_slot.caption(
                         "Each bar is that answer's share of the gap between a typical adult's estimate "
-                        "and yours, so the bars add up exactly. The model's effects multiply, so each "
-                        "share is averaged over every order the answers could be changed in. Hover a "
-                        "bar to see that answer's effect on its own.  \n**Typical adult:** "
+                        "and yours. Hover a bar to see that answer's effect on its own.  \n**Typical adult:** "
                         + " · ".join(typical_items))
                 else:
                     drivers_slot.info("These are a typical adult's answers. Change any answer above and "
@@ -2120,36 +2110,29 @@ with st.spinner("Updating report..."):
                 with st.expander("How accurate are these models?"):
                     show_chart(st, fig_model_accuracy(), key="model_accuracy_chart")
                     st.caption(f"Each bar is the share of the differences in people's 2024 spending that "
-                               f"a model explains (R²), scored on 1,416 adults the models never saw. The "
-                               f"score looks at proportional differences, so a few huge bills don't "
-                               f"dominate. With 11 questions the model explains {ours * 100:.0f}%, "
+                               f"a model explains (R²), scored on 1,416 adults. With these 11 questions alone, "
+                               f"the model explains {ours * 100:.0f}% "
                                f"about {ours / all_123:.0%} as much as the {all_123 * 100:.0f}% "
-                               f"explained with all 123 predictors (survey "
-                               f"answers plus condition counts). Even the best model explains only about "
-                               f"half, so a real total can be far from the estimate. 'Number of "
-                               f"conditions' partly reflects 2023 care use, and the survey's population "
-                               f"weights aren't used, so results describe the people surveyed.")
+                               f"explained with all 123 predictors.")
 
 
 #[9]page: footer expanders 
 with st.expander("About this Dataset and How to Read the Dashboard"):
     st.markdown(f"""
-- **Who is in the Data?:** {N_ALL:,} adults (age 18+ in 2023) in MEPS Panel 28 with a valid 2024 
+- **Who is in the Data?** {N_ALL:,} adults (age 18+ in 2023) in MEPS Panel 28 with a valid 2024 
   spending value. Counts are **unweighted** (MEPS survey weights are not applied), so the numbers
   describe this sample, not the whole U.S. population.
-- **Predictors:** 2023 information grouped into six blocks.
-  The self-administered questionnaire (SAQ) went out in late 2023 to early 2024, so a few
-  items slightly overlap 2024.
-- **Outcome:** Total 2024 Healthcare Spending for All Payers.
-- **Who is a High-Cost Spender?:** Top 20% of 2024 spenders, i.e. ${cutoff:,.0f} or more.
-- **Missing Data:** About 31% of adults did not complete the SAQ, and they
-  spent less in 2024. That is why "Missing" is shown as its own group by default.
-- **Conditions-File Features** (CCSR categories, body systems, number of conditions) are
+- Results from the 2023 self-administered questionnaire (SAQ) were grouped into six blocks: 'Demographics', 'Prior Use', 'Conditions', 'Health Status', 'Engagement', and 'Behavior'. 
+  The SAQ went out in late 2023 to early 2024, so a few items slightly overlap with 2024.
+- A "high-cost spender" is defined as someone in the top 20% of 2024 spenders, i.e. ${cutoff:,.0f} or more.
+- About 31% of adults did not complete the SAQ, and they
+  spent less in 2024.
+- Conditions On File Features (CCSR categories, body systems, number of conditions) were
   recorded mostly when a condition comes up during a medical event, so they partly measure
   2023 care use. Codes ending in 000 are rare categories that MEPS masks for confidentiality.
-- **Confidence Intervals:** Percentile bootstrap ({N_BOOT} resamples) for means and medians.
+- Percentile bootstrap ({N_BOOT} resamples) were used to calculate means and medians.
   Wilson confidence intervals were used for percentages.
-- **Correlations** are descriptions of one individual variable, not causal effects or measures of model importances.
+- Correlations are descriptions of one individual variable, not indicators of predictor importance.
 """)
     
 
@@ -2166,7 +2149,7 @@ with st.expander("Data Dictionary"):
                  column_config={"% missing": st.column_config.NumberColumn(format="%.1f%%")})
 
 with st.expander("Download Data"):
-    st.caption(f"The {n_sel:,} adults currently selected in the sidebar, all columns.")
+    st.caption(f"{n_sel:,} adults currently selected (all columns).")
     st.download_button("Download Filtered Data (CSV)", data=lambda: sel.to_csv(index=False),
                        file_name="meps_filtered.csv", mime="text/csv", on_click="ignore",
                        key="dl_filtered")
