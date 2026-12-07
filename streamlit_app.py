@@ -1699,7 +1699,8 @@ def fig_model_leaderboard() -> go.Figure:
         fig.add_bar(x=[r[2] * 100 for _, r in rows], y=[t for t, _ in rows], orientation="h",
                     name=group, marker_color=color,
                     text=[f"{r[2]:.0%}" for _, r in rows], textposition="outside", cliponaxis=False,
-                    customdata=[[r[2], r[3], r[4]] for _, r in rows],
+                  
+                  customdata=[[r[2], r[3], r[4]] for _, r in rows],
                     hovertemplate="<b>%{y}</b><br>Explains %{x:.1f}% of the differences (test R² "
                                   "%{customdata[0]:.3f})<br>Method: %{customdata[1]}<br>Source: "
                                   "%{customdata[2]}<extra></extra>")
@@ -1971,7 +1972,7 @@ with st.container():
         off = {"delta_color": "off", "delta_arrow": "off", **card}
         f1.metric("Best Model Explains", f"{best_with:.0%}", f"vs. {last_only:.0%} from last year's bill",
                   help=f"Share of the differences in 2024 spending explained by gradient boosting with "
-                       f"all 137 predictors, tested on {N_TEST:,} adults it never saw (test R² "
+                       f"all 137 predictors, tested on all unobserved adults. (test R² "
                        f"{best_with:.3f} on the log scale; about {BEST_DOLLAR_R2:.0%} measured in plain "
                        f"dollars). Last year's spending alone: {last_only:.3f}.", **off)
         f2.metric("11 Questions Model", f"{app_r2:.0%}", "of differences explained",
@@ -2350,28 +2351,12 @@ with st.container():
                 st.caption(
                     f"An unsupervised model (no spending data used) sorts adults into {N_PERSONAS} "
                     "health personas from 21 questions about diagnoses, self-rated health and "
-                    "limitations. Step 1 (PCA) boils the 21 answers down to a few summary scores. "
-                    "Step 2 (K-means) groups adults with similar scores.")
+                    "limitations. Our PCA sums the 21 answers down to a few summary scores. "
+                    "K-means clustering groups adults with similar scores.")
                 left, right = st.columns(2)
                 show_chart(left, fig_pca_variance(bundle), key="pca_variance_chart")
                 show_chart(right, fig_silhouette(), key="silhouette_chart")
                 k_lo, k_hi = min(K_SENSITIVITY.values()), max(K_SENSITIVITY.values())
-                st.caption(
-                    f"**Why {N_PERSONAS} personas?** Two personas had the highest silhouette score, "
-                    "but they only split adults into 'healthy' and 'not healthy'. With five, lung "
-                    "disease merged into heart disease; with seven, a small mild asthma/bronchitis "
-                    "group split off. Six gave clear, distinct groups.")
-                st.markdown(
-                    "**Did personas help predict spending?** We tested them: a ridge regression using "
-                    "a person's persona plus 23 background questions (age, insurance, regular doctor "
-                    "and so on) explains "
-                    f"{model_r2('Health persona + 23 background questions'):.0%} of the differences in "
-                    f"2024 spending for adults it never saw ({k_lo:.0%} to {k_hi:.0%} in "
-                    "cross-validation with 4 to 8 personas, so the number of personas barely "
-                    f"matters). That is less than the {app_r2:.0%} from the 11-question model, and its "
-                    "background questions include race/ethnicity, so the cost estimate uses the 11 "
-                    "questions instead. We keep the personas because they show in plain terms which "
-                    "groups cost the most.")
                 st.divider()
                 st.markdown("##### 🩺 Try It: Which Persona Are You Closest To?")
                 with st.form("persona_form"):
@@ -2545,7 +2530,7 @@ with st.container():
                 with st.expander("How Accurate Is This Estimate?"):
                     show_chart(st, fig_model_accuracy(), key="model_accuracy_chart")
                     st.caption(f"Each bar is the share of the differences in people's 2024 spending "
-                               f"that a model explains (R²), scored on {N_TEST:,} adults it never saw. "
+                               f"that a model explains (R²), scored on {N_TEST:,} unobserved adults. "
                                f"With these 11 questions alone, the model explains {ours * 100:.0f}%, "
                                f"about {ours / all_123:.0%} as much as the {all_123 * 100:.0f}% "
                                "explained with all 123 predictors. See the **Model Results** tab for "
